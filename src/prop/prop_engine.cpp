@@ -510,6 +510,12 @@ Result PropEngine::checkSat()
     return Result(Result::UNKNOWN, UnknownExplanation::REQUIRES_FULL_CHECK);
   }
 
+  // ensure the assumption literals have SAT literals
+  for (const Node& lit : d_assumptionLits)
+  {
+    ensureLiteral(lit.getKind() == Kind::NOT ? lit[0] : lit);
+  }
+
   // Note this currently ignores conflicts (a dangerous practice).
   d_theoryProxy->presolve();
 
@@ -518,6 +524,10 @@ Result PropEngine::checkSat()
   for (const Node& node : d_assumptions)
   {
     assumptions.push_back(d_cnfStream->getLiteral(node));
+  }
+  for (const Node& lit : d_assumptionLits)
+  {
+    assumptions.push_back(d_cnfStream->getLiteral(lit));
   }
 
   // now log preprocessing
@@ -838,6 +848,21 @@ std::vector<std::shared_ptr<ProofNode>> PropEngine::getProofLeaves(
 }
 
 bool PropEngine::isProofEnabled() const { return d_ppm != nullptr; }
+
+void PropEngine::setAssumptionLiterals(const std::vector<Node>& lits)
+{
+  d_assumptionLits = lits;
+}
+
+void PropEngine::getUnsatAssumptionLiterals(std::vector<Node>& lits)
+{
+  std::vector<SatLiteral> unsatAssumptions;
+  d_satSolver->getUnsatAssumptions(unsatAssumptions);
+  for (const SatLiteral& lit : unsatAssumptions)
+  {
+    lits.push_back(d_cnfStream->getNode(lit));
+  }
+}
 
 void PropEngine::getUnsatCore(std::vector<Node>& core)
 {

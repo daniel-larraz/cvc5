@@ -942,6 +942,13 @@ std::vector<Node> SolverEngine::getUnsatAssumptions(void)
         "Cannot get unsat assumptions unless immediately preceded by "
         "UNSAT.");
   }
+  if (d_env->getOptions().smt.assumptionLiterals)
+  {
+    // the assumptions were passed to the SAT solver as literals
+    std::vector<Node> res;
+    d_smtDriver->getUnsatAssumptions(res);
+    return res;
+  }
   UnsatCore core = getUnsatCoreInternal();
   std::vector<Node> res;
   std::vector<Node>& assumps = d_smtSolver->getAssertions().getAssumptions();
@@ -1575,6 +1582,20 @@ std::vector<Node> SolverEngine::getAssertionsInternal() const
   for (const Node& n : al)
   {
     res.emplace_back(n);
+  }
+  // If assumptions are passed to the SAT solver as literals, they are not
+  // in the assertion list. Otherwise, they are part of it until the next
+  // command that pops the context of the last check-sat, which also exits the
+  // SAT/UNSAT mode. We mimic this behavior here.
+  if (options().smt.assumptionLiterals)
+  {
+    SmtMode mode = d_state->getMode();
+    if (mode == SmtMode::SAT || mode == SmtMode::SAT_UNKNOWN
+        || mode == SmtMode::UNSAT)
+    {
+      const std::vector<Node>& as = d_smtSolver->getAssertions().getAssumptions();
+      res.insert(res.end(), as.begin(), as.end());
+    }
   }
   return res;
 }

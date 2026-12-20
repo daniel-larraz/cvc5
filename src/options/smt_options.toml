@@ -224,6 +224,14 @@ name   = "SMT Layer"
   help       = "turn on unsat assumptions generation"
 
 [[option]]
+  name       = "assumptionLiterals"
+  category   = "expert"
+  long       = "assumption-literals"
+  type       = "bool"
+  default    = "false"
+  help       = "pass the assumptions of check-sat-assuming to the SAT solver as literals instead of asserting them in a pushed context; unsat assumptions are then computed without unsat cores or proofs"
+
+[[option]]
   name       = "produceDifficulty"
   category   = "regular"
   long       = "produce-difficulty"

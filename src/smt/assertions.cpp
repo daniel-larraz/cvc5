@@ -80,6 +80,15 @@ void Assertions::assertFormula(const Node& n)
   addFormula(n, false, maybeHasFv);
 }
 
+void Assertions::setAssumptionsNoAssert(const std::vector<Node>& assumptions)
+{
+  d_assumptions = assumptions;
+  for (const Node& n : d_assumptions)
+  {
+    ensureBoolean(n);
+  }
+}
+
 std::vector<Node>& Assertions::getAssumptions() { return d_assumptions; }
 
 const context::CDList<Node>& Assertions::getAssertionList() const

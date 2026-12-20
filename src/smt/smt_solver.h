@@ -114,7 +114,8 @@ class SmtSolver : protected EnvObj
   /**
    * Validate the active inputs and install the assumptions of the new query.
    */
-  void setAssumptions(const std::vector<Node>& assumptions);
+  void setAssumptions(const std::vector<Node>& assumptions,
+                      bool assertAssumptions = true);
   /** Reject work after an error may have left the solver partially updated. */
   void checkUsable() const;
   /**

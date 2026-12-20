@@ -225,11 +225,27 @@ void SetDefaults::setDefaultsPre(Options& opts)
     SET_AND_NOTIFY(
         smt, produceUnsatCores, true, "option requiring unsat cores");
   }
+  // Assumption literals are only used if neither unsat cores nor proofs are
+  // required, in which case unsat assumptions are computed from the final
+  // conflict of the SAT solver (see SmtDriver::checkSat).
+  if (opts.smt.assumptionLiterals
+      && (opts.smt.produceUnsatCores || opts.smt.produceProofs
+          || opts.smt.proofMode != options::ProofMode::OFF
+          || opts.smt.checkProofs || opts.driver.dumpProofs
+          || opts.smt.produceDifficulty || opts.proof.proofLog
+          || opts.smt.deepRestartMode != options::DeepRestartMode::NONE))
+  {
+    SET_AND_NOTIFY(smt,
+                   assumptionLiterals,
+                   false,
+                   "unsat cores, proofs or deep restarts");
+  }
   // Unsat assumptions are computed via the unsat core machinery, but do not
   // require producing unsat cores. If unsat cores are not produced, only the
   // assumptions of check-sat-assuming are passed as assumptions to the SAT
   // solver (see PropEngine::assertInternal).
-  if (opts.smt.produceUnsatCores || opts.smt.unsatAssumptions)
+  if (opts.smt.produceUnsatCores
+      || (opts.smt.unsatAssumptions && !opts.smt.assumptionLiterals))
   {
     if (opts.smt.unsatCoresMode == options::UnsatCoresMode::OFF)
     {
@@ -397,7 +413,8 @@ void SetDefaults::setDefaultsPre(Options& opts)
 
   // if unsat cores and unsat assumptions are disabled, then unsat cores mode
   // should be OFF. Similarly for proof mode.
-  Assert((opts.smt.produceUnsatCores || opts.smt.unsatAssumptions)
+  Assert((opts.smt.produceUnsatCores
+          || (opts.smt.unsatAssumptions && !opts.smt.assumptionLiterals))
          == (opts.smt.unsatCoresMode != options::UnsatCoresMode::OFF));
   Assert(opts.smt.produceProofs
          == (opts.smt.proofMode != options::ProofMode::OFF));

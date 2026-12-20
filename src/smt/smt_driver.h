@@ -17,6 +17,7 @@
 
 #include <vector>
 
+#include "context/cdhashmap.h"
 #include "expr/node.h"
 #include "preprocessing/assertion_pipeline.h"
 #include "smt/assertions.h"
@@ -68,6 +69,12 @@ class SmtDriver : protected EnvObj
    * @param hardFailure Whether to throw an internal error on failure.
    */
   void debugCheckModels(bool hardFailure);
+  /**
+   * Get the assumptions of the last call to checkSat that are in the final
+   * conflict of the SAT solver, when the option assumptionLiterals is enabled
+   * and that call returned unsat.
+   */
+  void getUnsatAssumptions(std::vector<Node>& core);
   // --------------------------------------- callbacks from the context manager
   /**
    * Notify push pre, which is called just before the user context of the state
@@ -143,6 +150,22 @@ class SmtDriver : protected EnvObj
    * SAT solver when the context was pushed (see notifyPushPre).
    */
   bool d_hasAssumptions;
+  /**
+   * Compute the SAT assumption literals for the given assumptions, store them
+   * in d_assumptionLits. This is used when the option assumptionLiterals is
+   * enabled.
+   */
+  void setupAssumptionLiterals(const std::vector<Node>& assumptions);
+  /**
+   * The assumption literals of the last call to checkSat, whose i-th element
+   * is the literal of the i-th assumption.
+   */
+  std::vector<Node> d_assumptionLits;
+  /**
+   * Maps assumptions that are not literals to the Boolean variable that
+   * implies them, see setupAssumptionLiterals.
+   */
+  context::CDHashMap<Node, Node> d_assumptionActLits;
   /**
    * The utility used for verifying candidate models, when the option
    * modelVerify is enabled.

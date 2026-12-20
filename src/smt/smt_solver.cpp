@@ -134,7 +134,8 @@ void SmtSolver::interrupt()
   }
 }
 
-void SmtSolver::setAssumptions(const std::vector<Node>& assumptions)
+void SmtSolver::setAssumptions(const std::vector<Node>& assumptions,
+                               bool assertAssumptions)
 {
   checkUsable();
   d_asserts.refresh();
@@ -147,7 +148,14 @@ void SmtSolver::setAssumptions(const std::vector<Node>& assumptions)
     d_asserts.setAssumptions(assumptions);
     d_illegalChecker->checkAssertions(d_asserts);
   }
-  d_asserts.setAssumptions(assumptions);
+  if (assertAssumptions)
+  {
+    d_asserts.setAssumptions(assumptions);
+  }
+  else
+  {
+    d_asserts.setAssumptionsNoAssert(assumptions);
+  }
 }
 
 Result SmtSolver::checkSatInternal()

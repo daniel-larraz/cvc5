@@ -19,6 +19,10 @@
 #include "smt/context_manager.h"
 #include "smt/env.h"
 #include "smt/smt_solver.h"
+#include "expr/skolem_manager.h"
+#include "prop/prop_engine.h"
+#include "theory/substitutions.h"
+#include "theory/trust_substitutions.h"
 #include "theory/theory_engine.h"
 
 namespace cvc5::internal {
@@ -30,6 +34,7 @@ SmtDriver::SmtDriver(Env& env, SmtSolver& smt, ContextManager* ctx)
       d_ctx(ctx),
       d_ap(env),
       d_hasAssumptions(false),
+      d_assumptionActLits(userContext()),
       d_modelVerifier(env),
       d_satFromModelVerify(false)
 {
@@ -45,14 +50,24 @@ SmtDriver::SmtDriver(Env& env, SmtSolver& smt, ContextManager* ctx)
 
 Result SmtDriver::checkSat(const std::vector<Node>& assumptions)
 {
-  bool hasAssumptions = !assumptions.empty();
+  // If assumption literals are used, the assumptions are passed to the SAT
+  // solver as literals and no context is pushed for them.
+  bool useAssumptionLits =
+      !assumptions.empty() && options().smt.assumptionLiterals;
+  bool hasAssumptions = !assumptions.empty() && !useAssumptionLits;
   d_satFromModelVerify = false;
   if (d_ctx)
   {
     d_ctx->notifyCheckSat(hasAssumptions);
   }
-  d_smt.setAssumptions(assumptions);
+  d_smt.setAssumptions(assumptions, !useAssumptionLits);
   d_hasAssumptions = hasAssumptions;
+  d_assumptionLits.clear();
+  if (useAssumptionLits)
+  {
+    setupAssumptionLiterals(assumptions);
+  }
+  d_smt.getPropEngine()->setAssumptionLiterals(d_assumptionLits);
 
   Result result;
   Trace("smt") << "SmtSolver::check()" << std::endl;
@@ -176,6 +191,67 @@ void SmtDriver::refreshAssertions()
   d_smt.preprocess(d_ap);
   // assert to internal
   d_smt.assertToInternal(d_ap);
+}
+
+void SmtDriver::setupAssumptionLiterals(const std::vector<Node>& assumptions)
+{
+  // Process the pending assertions first, so that the top-level substitutions
+  // are up to date and the variables of the assumptions that occur in them
+  // already have SAT literals.
+  refreshAssertions();
+  Assertions& as = d_smt.getAssertions();
+  theory::SubstitutionMap& sm = d_env.getTopLevelSubstitutions().get();
+  NodeManager* nm = nodeManager();
+  bool addedFormula = false;
+  for (const Node& a : assumptions)
+  {
+    Node lit = rewrite(sm.apply(a));
+    Node atom = lit.getKind() == Kind::NOT ? lit[0] : lit;
+    if (!atom.isVar() && !atom.isConst())
+    {
+      // Otherwise, we use a fresh Boolean variable that implies the
+      // assumption, which is asserted once in the current user context.
+      auto it = d_assumptionActLits.find(a);
+      if (it != d_assumptionActLits.end())
+      {
+        lit = it->second;
+      }
+      else
+      {
+        lit = NodeManager::mkDummySkolem("a", nm->booleanType());
+        d_assumptionActLits[a] = lit;
+        as.assertFormula(nm->mkNode(Kind::IMPLIES, lit, a));
+        addedFormula = true;
+      }
+    }
+    d_assumptionLits.push_back(lit);
+  }
+  if (addedFormula)
+  {
+    // process the implications added above
+    refreshAssertions();
+  }
+}
+
+void SmtDriver::getUnsatAssumptions(std::vector<Node>& core)
+{
+  Assert(options().smt.assumptionLiterals);
+  std::vector<Node> lits;
+  d_smt.getPropEngine()->getUnsatAssumptionLiterals(lits);
+  std::unordered_set<Node> litSet(lits.begin(), lits.end());
+  const std::vector<Node>& assumptions = d_smt.getAssertions().getAssumptions();
+  if (d_assumptionLits.size() != assumptions.size())
+  {
+    // the assumptions were not passed as literals
+    return;
+  }
+  for (size_t i = 0, n = assumptions.size(); i < n; ++i)
+  {
+    if (litSet.find(d_assumptionLits[i]) != litSet.end())
+    {
+      core.push_back(assumptions[i]);
+    }
+  }
 }
 
 void SmtDriver::notifyPushPre()

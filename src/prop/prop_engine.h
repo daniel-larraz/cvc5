@@ -218,6 +218,19 @@ class PropEngine : protected EnvObj
    *
    */
   Result checkSat();
+  /**
+   * Set the literals that are passed to the SAT solver as assumptions, in
+   * addition to the input formulas that are assumptions, in the next calls to
+   * checkSat. Each literal is a Boolean variable, its negation or a Boolean
+   * constant.
+   */
+  void setAssumptionLiterals(const std::vector<Node>& lits);
+  /**
+   * Get the assumption literals set by setAssumptionLiterals that are in the
+   * final conflict of the SAT solver, after the last call to checkSat returned
+   * unsat.
+   */
+  void getUnsatAssumptionLiterals(std::vector<Node>& lits);
 
   /**
    * Get the value of a boolean variable.
@@ -475,6 +488,8 @@ class PropEngine : protected EnvObj
    * cores are enabled.
    */
   context::CDList<Node> d_assumptions;
+  /** The assumption literals, see setAssumptionLiterals. */
+  std::vector<Node> d_assumptionLits;
   /**
    * Local lemmas
    */

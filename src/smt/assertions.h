@@ -67,6 +67,12 @@ class Assertions : protected EnvObj
    */
   void setAssumptions(const std::vector<Node>& assumptions);
   /**
+   * Record the assumptions of the upcoming check-sat call without adding them
+   * as formulas. This is used when the assumptions are passed to the SAT
+   * solver as literals (see option assumptionLiterals).
+   */
+  void setAssumptionsNoAssert(const std::vector<Node>& assumptions);
+  /**
    * Add a formula to the current context: preprocess, do per-theory
    * setup, use processAssertionList(), asserting to T-solver for
    * literals and conjunction of literals.  Returns false if

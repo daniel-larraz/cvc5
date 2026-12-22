@@ -1097,12 +1097,14 @@ bool Smt2State::isAbstractValue(const std::string& name)
 Term Smt2State::mkRealOrIntFromNumeral(const std::string& str)
 {
   // if arithmetic is enabled, and integers are disabled
-  if (d_logic.isTheoryEnabled(internal::theory::THEORY_ARITH)
-      && !d_logic.areIntegersUsed())
+  bool isReal = d_logic.isTheoryEnabled(internal::theory::THEORY_ARITH)
+                && !d_logic.areIntegersUsed();
+  Term& t = d_numeralCache[{str, isReal}];
+  if (t.isNull())
   {
-    return d_tm.mkReal(str);
+    t = isReal ? d_tm.mkReal(str) : d_tm.mkInteger(str);
   }
-  return d_tm.mkInteger(str);
+  return t;
 }
 
 void Smt2State::parseOpApplyTypeAscription(ParseOp& p, Sort type)

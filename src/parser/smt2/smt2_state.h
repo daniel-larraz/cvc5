@@ -17,6 +17,7 @@
 
 #include <cvc5/cvc5.h>
 
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stack>
@@ -471,6 +472,8 @@ class Smt2State : public ParserState
   std::unordered_map<std::string, Kind> d_closureKindMap;
   /** The last named term and its name */
   std::pair<Term, std::string> d_lastNamedTerm;
+  /** Cache for mkRealOrIntFromNumeral, keyed by (string, isReal) */
+  std::map<std::pair<std::string, bool>, Term> d_numeralCache;
   /**
    * A list of sygus grammar objects. We keep track of them here to ensure that
    * they don't get deleted before the commands using them get invoked.

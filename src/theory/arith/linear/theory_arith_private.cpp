@@ -4534,6 +4534,38 @@ Rational TheoryArithPrivate::deltaValueForTotalOrder() const
     relevantDeltaValues.insert(val);
   }
 
+  // If all relevant values have a zero infinitesimal part, every value of
+  // delta preserves the order, see DeltaRational::seperatingDelta, and the
+  // result is min / 2 = 1. We check this first since it is much cheaper than
+  // sorting the values of all variables. This is the common case for integer
+  // problems, and it matters in incremental mode, where the variables of
+  // previous queries are kept.
+  bool allStandard = true;
+  for (const DeltaRational& dr : relevantDeltaValues)
+  {
+    if (!dr.infinitesimalIsZero())
+    {
+      allStandard = false;
+      break;
+    }
+  }
+  for (var_iterator vi = var_begin(), vend = var_end();
+       allStandard && vi != vend;
+       ++vi)
+  {
+    ArithVar v = *vi;
+    allStandard = d_partialModel.getAssignment(v).infinitesimalIsZero()
+                  && (!d_partialModel.hasLowerBound(v)
+                      || d_partialModel.getLowerBound(v).infinitesimalIsZero())
+                  && (!d_partialModel.hasUpperBound(v)
+                      || d_partialModel.getUpperBound(v).infinitesimalIsZero());
+  }
+  if (allStandard)
+  {
+    Assert(min == Rational(2));
+    return min / Rational(2);
+  }
+
   for (var_iterator vi = var_begin(), vend = var_end(); vi != vend; ++vi)
   {
     ArithVar v = *vi;
@@ -4606,8 +4638,12 @@ void TheoryArithPrivate::collectModelValues(
     {
       Node term = d_partialModel.asNode(v);
 
-      if ((theoryOf(term) == THEORY_ARITH || shared.find(term) != shared.end())
-          && termSet.find(term) != termSet.end())
+      // check membership in termSet first, since it is cheaper than computing
+      // the theory of term, and most variables are not in termSet in
+      // incremental mode, where variables of previous queries are kept
+      if (termSet.find(term) != termSet.end()
+          && (theoryOf(term) == THEORY_ARITH
+              || shared.find(term) != shared.end()))
       {
         const DeltaRational& mod = d_partialModel.getAssignment(v);
         Rational qmodel = mod.substituteDelta(delta);

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "context/cdo.h"
+#include "expr/node_algorithm.h"
 #include "options/smt_options.h"
 #include "preprocessing/assertion_pipeline.h"
 #include "preprocessing/preprocessing_pass_context.h"
@@ -38,7 +39,9 @@ namespace passes {
 
 NonClausalSimp::Statistics::Statistics(StatisticsRegistry& reg)
     : d_numConstantProps(reg.registerInt(
-          "preprocessing::passes::NonClausalSimp::NumConstantProps"))
+          "preprocessing::passes::NonClausalSimp::NumConstantProps")),
+      d_numSkippedSolve(reg.registerInt(
+          "preprocessing::passes::NonClausalSimp::NumSkippedSolve"))
 {
 }
 
@@ -176,8 +179,19 @@ PreprocessingPassResult NonClausalSimp::applyInternal(
 
     TrustNode tlearnedLiteral =
         TrustNode::mkTrustLemma(learnedLiteral, d_llpg.get());
-    bool solveStatus = d_preprocContext->getTheoryEngine()->solve(
-        tlearnedLiteral, *newSubstitutions.get());
+    bool solveStatus = false;
+    if (assertionsToPreprocess->storeSubstsInAsserts()
+        && onlyHasOldSymbols(learnedLiteral))
+    {
+      Trace("non-clausal-simplify")
+          << "not solving, all symbols are in previous assertions" << std::endl;
+      ++d_statistics.d_numSkippedSolve;
+    }
+    else
+    {
+      solveStatus = d_preprocContext->getTheoryEngine()->solve(
+          tlearnedLiteral, *newSubstitutions.get());
+    }
 
     if (solveStatus)
     {
@@ -406,6 +420,26 @@ PreprocessingPassResult NonClausalSimp::applyInternal(
   // exist in assertions, as described above.
 
   return PreprocessingPassResult::NO_CONFLICT;
+}
+
+bool NonClausalSimp::onlyHasOldSymbols(TNode lit) const
+{
+  std::unordered_set<Node> syms;
+  expr::getSymbols(lit, syms);
+  if (syms.empty())
+  {
+    return false;
+  }
+  const context::CDHashSet<Node>& oldSyms =
+      d_preprocContext->getSymsInAssertions();
+  for (const Node& s : syms)
+  {
+    if (!oldSyms.contains(s))
+    {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool NonClausalSimp::isProofEnabled() const

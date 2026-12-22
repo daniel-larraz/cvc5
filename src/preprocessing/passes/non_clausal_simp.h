@@ -48,10 +48,24 @@ class NonClausalSimp : public PreprocessingPass
   struct Statistics
   {
     IntStat d_numConstantProps;
+    /** Number of learned literals not solved, see onlyHasOldSymbols */
+    IntStat d_numSkippedSolve;
     Statistics(StatisticsRegistry& reg);
   };
 
   Statistics d_statistics;
+  /**
+   * Does every symbol of lit occur in the assertions of previous calls to
+   * this pass? In incremental mode, solving such a literal into a
+   * substitution does not eliminate any variable: the substitution is only
+   * applied to future assertions, and the solved equality has to be added
+   * back as an assertion, since the variables occur in assertions that the
+   * substitution is not applied to. This is the case, for example, when an
+   * activation literal is retired by asserting its negation, and typically
+   * makes the substitution map and later assertions larger with no benefit.
+   * Hence, we do not solve such literals.
+   */
+  bool onlyHasOldSymbols(TNode lit) const;
   /**
    * Transform learned literal lit. We apply substitutions in subs once and then
    * apply constant propagations cp to fixed point. Return the rewritten

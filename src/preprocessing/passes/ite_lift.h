@@ -41,7 +41,8 @@ namespace passes {
  * the if-then-else terms in its conditions, also occurs in a position where
  * it is not lifted, e.g. under an integer division. Such if-then-else terms
  * are purified during term formula removal anyway, so lifting would only
- * duplicate their encoding.
+ * duplicate their encoding. For the same reason, if-then-else trees that
+ * contain integer division or modulus terms are not lifted.
  */
 class IteLift : public PreprocessingPass
 {

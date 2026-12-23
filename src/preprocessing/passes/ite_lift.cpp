@@ -15,6 +15,7 @@
 #include <unordered_set>
 
 #include "expr/attribute.h"
+#include "expr/node_algorithm.h"
 #include "options/smt_options.h"
 #include "preprocessing/assertion_pipeline.h"
 
@@ -86,6 +87,20 @@ bool hasArithIte(TNode n)
     cur.setAttribute(HasArithIteAttr(), has ? 2 : 1);
   }
   return n.getAttribute(HasArithIteAttr()) == 2;
+}
+
+/**
+ * Whether n contains an integer division or modulus term. These are purified
+ * during term formula removal regardless of lifting, which therefore does not
+ * avoid their encoding but duplicates the atoms that contain them.
+ */
+bool hasIntDivMod(TNode n)
+{
+  return expr::hasSubtermKinds({Kind::INTS_DIVISION,
+                                Kind::INTS_MODULUS,
+                                Kind::INTS_DIVISION_TOTAL,
+                                Kind::INTS_MODULUS_TOTAL},
+                               n);
 }
 
 /** Whether n is an arithmetic equality or comparison */
@@ -202,7 +217,7 @@ Node IteLift::liftAtom(const Node& n)
   {
     const Node& other = n[1 - i];
     if (n[i].getKind() == Kind::ITE && (other.isVar() || other.isConst())
-        && isSmallIteTree(n[i]) && !hasBlockedIte(n[i]))
+        && isSmallIteTree(n[i]) && !hasIntDivMod(n[i]) && !hasBlockedIte(n[i]))
     {
       // P(x, ite(c, t, s)) ---> ite(c, P(x, t), P(x, s)), where P(x, t) and
       // P(x, s) are lifted recursively

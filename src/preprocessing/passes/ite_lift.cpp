@@ -134,11 +134,6 @@ IteLift::IteLift(PreprocessingPassContext* preprocContext)
 PreprocessingPassResult IteLift::applyInternal(
     AssertionPipeline* assertionsToPreprocess)
 {
-  // d_blocked is computed for the assertions before lifting when it is first
-  // needed, see hasBlockedIte
-  d_assertions.assign(assertionsToPreprocess->begin(),
-                      assertionsToPreprocess->end());
-  d_blockedComputed = false;
   PreprocessingPassResult res = PreprocessingPassResult::NO_CONFLICT;
   for (size_t i = 0, size = assertionsToPreprocess->size(); i < size; ++i)
   {
@@ -158,8 +153,6 @@ PreprocessingPassResult IteLift::applyInternal(
   // incremental mode
   d_cache.clear();
   d_liftCache.clear();
-  d_blocked.clear();
-  d_assertions.clear();
   return res;
 }
 
@@ -221,7 +214,7 @@ Node IteLift::liftAtom(const Node& n)
   {
     const Node& other = n[1 - i];
     if (n[i].getKind() == Kind::ITE && (other.isVar() || other.isConst())
-        && isSmallIteTree(n[i]) && !hasIntDivMod(n[i]) && !hasBlockedIte(n[i]))
+        && isSmallIteTree(n[i]) && !hasIntDivMod(n[i]))
     {
       // P(x, ite(c, t, s)) ---> ite(c, P(x, t), P(x, s)), where P(x, t) and
       // P(x, s) are lifted recursively
@@ -277,98 +270,6 @@ bool IteLift::isSmallIteTree(TNode t) const
     }
   }
   return true;
-}
-
-bool IteLift::isLiftableAtom(TNode n) const
-{
-  if (!isArithAtom(n))
-  {
-    return false;
-  }
-  for (size_t i = 0; i < 2; i++)
-  {
-    const Node& other = n[1 - i];
-    if (n[i].getKind() == Kind::ITE && (other.isVar() || other.isConst()))
-    {
-      return true;
-    }
-  }
-  return false;
-}
-
-void IteLift::computeBlocked()
-{
-  d_blockedComputed = true;
-  std::unordered_set<TNode> visited;
-  std::vector<TNode> visit(d_assertions.begin(), d_assertions.end());
-  while (!visit.empty())
-  {
-    TNode cur = visit.back();
-    visit.pop_back();
-    if (!visited.insert(cur).second || cur.isClosure() || !hasArithIte(cur))
-    {
-      continue;
-    }
-    bool blocking = cur.getKind() != Kind::ITE && !isLiftableAtom(cur);
-    for (const Node& c : cur)
-    {
-      if (blocking && c.getKind() == Kind::ITE && c.getType().isRealOrInt())
-      {
-        d_blocked.insert(c);
-      }
-      visit.push_back(c);
-    }
-  }
-}
-
-bool IteLift::hasBlockedIte(TNode t)
-{
-  if (!d_blockedComputed)
-  {
-    computeBlocked();
-  }
-  if (d_blocked.empty())
-  {
-    return false;
-  }
-  // the if-then-else terms in the tree of t, i.e. reachable via branches
-  std::unordered_set<TNode> visited;
-  std::vector<TNode> visit{t};
-  std::vector<TNode> conditions;
-  while (!visit.empty())
-  {
-    TNode cur = visit.back();
-    visit.pop_back();
-    if (!visited.insert(cur).second || cur.getKind() != Kind::ITE)
-    {
-      continue;
-    }
-    if (d_blocked.find(cur) != d_blocked.end())
-    {
-      return true;
-    }
-    conditions.push_back(cur[0]);
-    visit.push_back(cur[1]);
-    visit.push_back(cur[2]);
-  }
-  // the if-then-else terms in the conditions of the tree, at any depth, since
-  // lifting duplicates the conditions
-  visited.clear();
-  while (!conditions.empty())
-  {
-    TNode cur = conditions.back();
-    conditions.pop_back();
-    if (!visited.insert(cur).second || cur.isClosure() || !hasArithIte(cur))
-    {
-      continue;
-    }
-    if (cur.getKind() == Kind::ITE && d_blocked.find(cur) != d_blocked.end())
-    {
-      return true;
-    }
-    conditions.insert(conditions.end(), cur.begin(), cur.end());
-  }
-  return false;
 }
 
 }  // namespace passes

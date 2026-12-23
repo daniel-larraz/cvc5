@@ -37,12 +37,9 @@ namespace passes {
  * equalities such as the one above may be used as substitutions, which moves
  * the if-then-else terms into contexts where they cannot be lifted.
  *
- * An if-then-else tree is not lifted if one of its if-then-else terms, or of
- * the if-then-else terms in its conditions, also occurs in a position where
- * it is not lifted, e.g. under an integer division. Such if-then-else terms
- * are purified during term formula removal anyway, so lifting would only
- * duplicate their encoding. For the same reason, if-then-else trees that
- * contain integer division or modulus terms are not lifted.
+ * If-then-else trees that contain integer division or modulus terms are not
+ * lifted, since these terms are purified during term formula removal anyway,
+ * so lifting would only duplicate their encoding.
  */
 class IteLift : public PreprocessingPass
 {
@@ -70,28 +67,6 @@ class IteLift : public PreprocessingPass
    * large if-then-else DAGs, may introduce too many atoms.
    */
   bool isSmallIteTree(TNode t) const;
-  /**
-   * Whether the if-then-else tree of t, or one of its conditions, contains an
-   * if-then-else term that also occurs in a position where it is not lifted,
-   * see d_blocked. Computes d_blocked if it has not been computed in the
-   * current call of the pass.
-   */
-  bool hasBlockedIte(TNode t);
-  /** Whether n is an atom whose if-then-else children may be lifted */
-  bool isLiftableAtom(TNode n) const;
-  /** Compute d_blocked for d_assertions */
-  void computeBlocked();
-  /** The assertions of the current call of the pass, before lifting */
-  std::vector<Node> d_assertions;
-  /** Whether d_blocked has been computed in the current call of the pass */
-  bool d_blockedComputed = false;
-  /**
-   * Arithmetic if-then-else terms that occur as a child of a term that is
-   * neither an if-then-else term nor a liftable atom. Such terms are purified
-   * during term formula removal regardless of lifting, so lifting other
-   * occurrences only duplicates them.
-   */
-  std::unordered_set<Node> d_blocked;
   /** Cache for convert */
   std::unordered_map<Node, Node> d_cache;
   /**

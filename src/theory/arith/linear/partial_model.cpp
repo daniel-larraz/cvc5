@@ -15,6 +15,8 @@
 
 #include "theory/arith/linear/partial_model.h"
 
+#include <algorithm>
+
 #include "base/output.h"
 #include "theory/arith/linear/constraint.h"
 #include "theory/arith/linear/normal_form.h"
@@ -402,6 +404,50 @@ ArithVar ArithVariables::allocateVariable()
   }
   d_vars.set(varX, VarInfo());
   return varX;
+}
+
+bool ArithVariables::collectBoundedVariables(std::vector<ArithVar>& vars,
+                                             size_t limit) const
+{
+  // Every bound in effect was set by a change recorded in the revert history
+  // of the current context.
+  if (d_lbRevertHistory.size() + d_ubRevertHistory.size() > limit)
+  {
+    return false;
+  }
+  size_t start = vars.size();
+  auto add = [&](ArithVar v) {
+    const VarInfo& vi = d_vars[v];
+    if (vi.initialized()
+        && (vi.d_lb != NullConstraint || vi.d_ub != NullConstraint))
+    {
+      vars.push_back(v);
+    }
+  };
+  for (const AVCPair& p : d_lbRevertHistory)
+  {
+    add(p.first);
+  }
+  for (const AVCPair& p : d_ubRevertHistory)
+  {
+    add(p.first);
+  }
+  std::sort(vars.begin() + start, vars.end());
+  vars.erase(std::unique(vars.begin() + start, vars.end()), vars.end());
+#ifdef CVC5_ASSERTIONS
+  size_t numBounded = 0;
+  for (var_iterator vi = var_begin(), vend = var_end(); vi != vend; ++vi)
+  {
+    const VarInfo& info = d_vars[*vi];
+    if (info.d_lb != NullConstraint || info.d_ub != NullConstraint)
+    {
+      ++numBounded;
+      Assert(std::binary_search(vars.begin() + start, vars.end(), *vi));
+    }
+  }
+  Assert(numBounded == vars.size() - start);
+#endif
+  return true;
 }
 
 const Rational& ArithVariables::getDelta()

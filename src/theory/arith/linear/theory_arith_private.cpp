@@ -1602,9 +1602,7 @@ TrustNode TheoryArithPrivate::dioCutting()
   context::Context::ScopedPush speculativePush(context());
   // DO NOT TOUCH THE OUTPUTSTREAM
 
-  for (var_iterator vi = var_begin(), vend = var_end(); vi != vend; ++vi)
-  {
-    ArithVar v = *vi;
+  auto pushIfAtBound = [&](ArithVar v) {
     if (isInteger(v))
     {
       if (d_partialModel.cmpAssignmentUpperBound(v) == 0
@@ -1623,6 +1621,26 @@ TrustNode TheoryArithPrivate::dioCutting()
           // It cannot be used in a conflict
         }
       }
+    }
+  };
+  // Only variables with a bound can be at a bound. In incremental mode, there
+  // are typically few of them compared to all variables, since variables of
+  // previous queries are kept. We consider them in increasing order, which
+  // is the order of the scan over all variables below.
+  std::vector<ArithVar> bounded;
+  if (d_partialModel.collectBoundedVariables(
+          bounded, d_partialModel.getNumberOfVariables()))
+  {
+    for (ArithVar v : bounded)
+    {
+      pushIfAtBound(v);
+    }
+  }
+  else
+  {
+    for (var_iterator vi = var_begin(), vend = var_end(); vi != vend; ++vi)
+    {
+      pushIfAtBound(*vi);
     }
   }
 

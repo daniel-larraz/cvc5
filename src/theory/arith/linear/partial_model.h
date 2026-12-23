@@ -223,6 +223,14 @@ class ArithVariables
     return d_numNonStandardAssignments > 0 || d_numNonStandardBounds > 0;
   }
 
+  /**
+   * Appends to vars the variables that have a lower or an upper bound, in
+   * increasing order, and returns true. Does nothing and returns false if
+   * there are more than limit bound changes in the current context, which
+   * are the candidates considered.
+   */
+  bool collectBoundedVariables(std::vector<ArithVar>& vars, size_t limit) const;
+
  private:
   typedef std::pair<ArithVar, ConstraintP> AVCPair;
   class LowerBoundCleanUp

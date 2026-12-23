@@ -14,6 +14,7 @@
 
 #include <unordered_set>
 
+#include "expr/attribute.h"
 #include "options/smt_options.h"
 #include "preprocessing/assertion_pipeline.h"
 
@@ -28,6 +29,73 @@ namespace {
  * we lift, see IteLift::isSmallIteTree.
  */
 constexpr size_t kMaxIteTreeSize = 32;
+
+struct HasArithIteTag
+{
+};
+/**
+ * Whether a term contains an arithmetic if-then-else term: 0 if this has not
+ * been computed yet, 1 if not, and 2 if so.
+ */
+using HasArithIteAttr = expr::Attribute<HasArithIteTag, uint64_t>;
+
+/**
+ * Whether n contains an arithmetic if-then-else term, outside of closures.
+ * This is cached in an attribute, so that assertions without such terms are
+ * skipped cheaply on every call of the pass.
+ */
+bool hasArithIte(TNode n)
+{
+  uint64_t val = n.getAttribute(HasArithIteAttr());
+  if (val != 0)
+  {
+    return val == 2;
+  }
+  std::vector<TNode> visit{n};
+  while (!visit.empty())
+  {
+    TNode cur = visit.back();
+    if (cur.getAttribute(HasArithIteAttr()) != 0)
+    {
+      visit.pop_back();
+      continue;
+    }
+    bool has = cur.getKind() == Kind::ITE && cur.getType().isRealOrInt();
+    if (!has && !cur.isClosure())
+    {
+      bool ready = true;
+      for (const Node& c : cur)
+      {
+        uint64_t cval = c.getAttribute(HasArithIteAttr());
+        if (cval == 0)
+        {
+          visit.push_back(c);
+          ready = false;
+        }
+        else if (cval == 2)
+        {
+          has = true;
+        }
+      }
+      if (!ready && !has)
+      {
+        continue;
+      }
+    }
+    visit.pop_back();
+    cur.setAttribute(HasArithIteAttr(), has ? 2 : 1);
+  }
+  return n.getAttribute(HasArithIteAttr()) == 2;
+}
+
+/** Whether n is an arithmetic equality or comparison */
+bool isArithAtom(TNode n)
+{
+  Kind k = n.getKind();
+  return (k == Kind::EQUAL || k == Kind::GEQ || k == Kind::GT || k == Kind::LEQ
+          || k == Kind::LT)
+         && n[0].getType().isRealOrInt();
+}
 
 }  // namespace
 
@@ -47,6 +115,12 @@ IteLift::IteLift(PreprocessingPassContext* preprocContext)
 PreprocessingPassResult IteLift::applyInternal(
     AssertionPipeline* assertionsToPreprocess)
 {
+  // d_blocked is computed for the assertions before lifting when it is first
+  // needed, see hasBlockedIte
+  d_assertions.assign(assertionsToPreprocess->begin(),
+                      assertionsToPreprocess->end());
+  d_blockedComputed = false;
+  PreprocessingPassResult res = PreprocessingPassResult::NO_CONFLICT;
   for (size_t i = 0, size = assertionsToPreprocess->size(); i < size; ++i)
   {
     Node a = (*assertionsToPreprocess)[i];
@@ -56,15 +130,26 @@ PreprocessingPassResult IteLift::applyInternal(
       assertionsToPreprocess->replace(i, an, d_tpg.get());
       if (assertionsToPreprocess->isInConflict())
       {
-        return PreprocessingPassResult::CONFLICT;
+        res = PreprocessingPassResult::CONFLICT;
+        break;
       }
     }
   }
-  return PreprocessingPassResult::NO_CONFLICT;
+  // the caches would otherwise keep all preprocessed assertions alive in
+  // incremental mode
+  d_cache.clear();
+  d_liftCache.clear();
+  d_blocked.clear();
+  d_assertions.clear();
+  return res;
 }
 
 Node IteLift::convert(TNode n)
 {
+  if (!hasArithIte(n))
+  {
+    return n;
+  }
   std::unordered_map<Node, Node>::iterator it = d_cache.find(n);
   if (it != d_cache.end())
   {
@@ -103,10 +188,7 @@ Node IteLift::liftAtom(const Node& n)
   // lifting steps can be reconstructed by RARE rewrite rules in proofs. For
   // other types, e.g. arrays, lifting may instead prevent simplifications such
   // as substituting x by ite(c, t, s) based on the equality (= x (ite c t s)).
-  Kind k = n.getKind();
-  if ((k != Kind::EQUAL && k != Kind::GEQ && k != Kind::GT && k != Kind::LEQ
-       && k != Kind::LT)
-      || !n[0].getType().isRealOrInt())
+  if (!isArithAtom(n))
   {
     return n;
   }
@@ -120,7 +202,7 @@ Node IteLift::liftAtom(const Node& n)
   {
     const Node& other = n[1 - i];
     if (n[i].getKind() == Kind::ITE && (other.isVar() || other.isConst())
-        && isSmallIteTree(n[i]))
+        && isSmallIteTree(n[i]) && !hasBlockedIte(n[i]))
     {
       // P(x, ite(c, t, s)) ---> ite(c, P(x, t), P(x, s)), where P(x, t) and
       // P(x, s) are lifted recursively
@@ -176,6 +258,98 @@ bool IteLift::isSmallIteTree(TNode t) const
     }
   }
   return true;
+}
+
+bool IteLift::isLiftableAtom(TNode n) const
+{
+  if (!isArithAtom(n))
+  {
+    return false;
+  }
+  for (size_t i = 0; i < 2; i++)
+  {
+    const Node& other = n[1 - i];
+    if (n[i].getKind() == Kind::ITE && (other.isVar() || other.isConst()))
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+void IteLift::computeBlocked()
+{
+  d_blockedComputed = true;
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit(d_assertions.begin(), d_assertions.end());
+  while (!visit.empty())
+  {
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second || cur.isClosure() || !hasArithIte(cur))
+    {
+      continue;
+    }
+    bool blocking = cur.getKind() != Kind::ITE && !isLiftableAtom(cur);
+    for (const Node& c : cur)
+    {
+      if (blocking && c.getKind() == Kind::ITE && c.getType().isRealOrInt())
+      {
+        d_blocked.insert(c);
+      }
+      visit.push_back(c);
+    }
+  }
+}
+
+bool IteLift::hasBlockedIte(TNode t)
+{
+  if (!d_blockedComputed)
+  {
+    computeBlocked();
+  }
+  if (d_blocked.empty())
+  {
+    return false;
+  }
+  // the if-then-else terms in the tree of t, i.e. reachable via branches
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit{t};
+  std::vector<TNode> conditions;
+  while (!visit.empty())
+  {
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second || cur.getKind() != Kind::ITE)
+    {
+      continue;
+    }
+    if (d_blocked.find(cur) != d_blocked.end())
+    {
+      return true;
+    }
+    conditions.push_back(cur[0]);
+    visit.push_back(cur[1]);
+    visit.push_back(cur[2]);
+  }
+  // the if-then-else terms in the conditions of the tree, at any depth, since
+  // lifting duplicates the conditions
+  visited.clear();
+  while (!conditions.empty())
+  {
+    TNode cur = conditions.back();
+    conditions.pop_back();
+    if (!visited.insert(cur).second || cur.isClosure() || !hasArithIte(cur))
+    {
+      continue;
+    }
+    if (cur.getKind() == Kind::ITE && d_blocked.find(cur) != d_blocked.end())
+    {
+      return true;
+    }
+    conditions.insert(conditions.end(), cur.begin(), cur.end());
+  }
+  return false;
 }
 
 }  // namespace passes

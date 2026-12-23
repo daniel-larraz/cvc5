@@ -34,29 +34,33 @@ constexpr size_t kMaxIteTreeSize = 32;
 struct HasArithIteTag
 {
 };
+struct HasArithIteComputedTag
+{
+};
 /**
- * Whether a term contains an arithmetic if-then-else term: 0 if this has not
- * been computed yet, 1 if not, and 2 if so.
+ * Whether a term contains an arithmetic if-then-else term, and whether this has
+ * been computed. We use Boolean attributes, which are stored together in a
+ * single entry per node, rather than a new entry for every node visited.
  */
-using HasArithIteAttr = expr::Attribute<HasArithIteTag, uint64_t>;
+using HasArithIteAttr = expr::Attribute<HasArithIteTag, bool>;
+using HasArithIteComputedAttr = expr::Attribute<HasArithIteComputedTag, bool>;
 
 /**
  * Whether n contains an arithmetic if-then-else term, outside of closures.
- * This is cached in an attribute, so that assertions without such terms are
+ * This is cached in attributes, so that assertions without such terms are
  * skipped cheaply on every call of the pass.
  */
 bool hasArithIte(TNode n)
 {
-  uint64_t val = n.getAttribute(HasArithIteAttr());
-  if (val != 0)
+  if (n.getAttribute(HasArithIteComputedAttr()))
   {
-    return val == 2;
+    return n.getAttribute(HasArithIteAttr());
   }
   std::vector<TNode> visit{n};
   while (!visit.empty())
   {
     TNode cur = visit.back();
-    if (cur.getAttribute(HasArithIteAttr()) != 0)
+    if (cur.getAttribute(HasArithIteComputedAttr()))
     {
       visit.pop_back();
       continue;
@@ -67,13 +71,12 @@ bool hasArithIte(TNode n)
       bool ready = true;
       for (const Node& c : cur)
       {
-        uint64_t cval = c.getAttribute(HasArithIteAttr());
-        if (cval == 0)
+        if (!c.getAttribute(HasArithIteComputedAttr()))
         {
           visit.push_back(c);
           ready = false;
         }
-        else if (cval == 2)
+        else if (c.getAttribute(HasArithIteAttr()))
         {
           has = true;
         }
@@ -84,9 +87,10 @@ bool hasArithIte(TNode n)
       }
     }
     visit.pop_back();
-    cur.setAttribute(HasArithIteAttr(), has ? 2 : 1);
+    cur.setAttribute(HasArithIteAttr(), has);
+    cur.setAttribute(HasArithIteComputedAttr(), true);
   }
-  return n.getAttribute(HasArithIteAttr()) == 2;
+  return n.getAttribute(HasArithIteAttr());
 }
 
 /**

@@ -12,6 +12,7 @@
 
 #include "theory/trust_substitutions.h"
 
+#include "expr/attribute.h"
 #include "expr/bound_var_manager.h"
 #include "expr/node_algorithm.h"
 #include "expr/node_converter.h"
@@ -358,12 +359,72 @@ class DefinitionExpander : public NodeConverter
  private:
   const context::CDHashMap<Node, Node>& d_defs;
 };
+
+struct HasApplyUfTag
+{
+};
+struct HasApplyUfComputedTag
+{
+};
+/** Whether a term has an application of an uninterpreted function */
+using HasApplyUfAttr = expr::Attribute<HasApplyUfTag, bool>;
+/** Whether HasApplyUfAttr has been computed for a term */
+using HasApplyUfComputedAttr = expr::Attribute<HasApplyUfComputedTag, bool>;
+
+/**
+ * Returns true if n has a subterm that is an application of an uninterpreted
+ * function. Returns false only if DefinitionExpander does not change n.
+ */
+bool hasApplyUf(TNode n)
+{
+  HasApplyUfAttr hua;
+  HasApplyUfComputedAttr huca;
+  if (n.getAttribute(huca))
+  {
+    return n.getAttribute(hua);
+  }
+  std::vector<TNode> visit{n};
+  do
+  {
+    TNode cur = visit.back();
+    if (cur.getAttribute(huca))
+    {
+      visit.pop_back();
+      continue;
+    }
+    bool ret = cur.getKind() == Kind::APPLY_UF;
+    bool ready = true;
+    for (size_t i = 0, nchild = cur.getNumChildren(); !ret && i < nchild; ++i)
+    {
+      TNode c = cur[i];
+      if (!c.getAttribute(huca))
+      {
+        visit.push_back(c);
+        ready = false;
+      }
+      else
+      {
+        ret = c.getAttribute(hua);
+      }
+    }
+    if (!ret && !ready)
+    {
+      continue;
+    }
+    visit.pop_back();
+    cur.setAttribute(hua, ret);
+    cur.setAttribute(huca, true);
+  } while (!visit.empty());
+  return n.getAttribute(hua);
+}
 }  // namespace
 
 std::pair<Node, std::shared_ptr<ProofNode>>
 TrustSubstitutionMap::expandDefinitions(const Node& n, bool withProof)
 {
-  if (d_defs.empty())
+  // Checking for function applications first avoids converting each new
+  // assertion, since the check is cached on the nodes.
+  if (d_defs.empty() || !hasApplyUf(n))
   {
     return {n, nullptr};
   }

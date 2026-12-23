@@ -38,8 +38,18 @@ class SubtypeElimNodeConverter : public NodeConverter
   ~SubtypeElimNodeConverter() {}
   /** convert node n as described above during post-order traversal */
   Node postConvert(Node n) override;
+  /**
+   * Returns false if converting n has no effect. This is the case if n has
+   * no subterm (including operators and the original forms of skolems) that
+   * postConvert changes. The result is cached on the nodes, so that this check
+   * is cheaper than converting n when it is called for many terms that share
+   * subterms.
+   */
+  static bool mayChange(TNode n);
 
  private:
+  /** Whether postConvert may change n, assuming its children are unchanged */
+  static bool mayChangeApp(TNode n);
   /** Is real type (not integer)? */
   static bool isRealTypeStrict(TypeNode tn);
 };

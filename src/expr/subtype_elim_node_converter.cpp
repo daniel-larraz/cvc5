@@ -12,6 +12,7 @@
 
 #include "expr/subtype_elim_node_converter.h"
 
+#include "expr/attribute.h"
 #include "expr/skolem_manager.h"
 
 using namespace cvc5::internal::kind;
@@ -21,6 +22,104 @@ namespace cvc5::internal {
 SubtypeElimNodeConverter::SubtypeElimNodeConverter(NodeManager* nm)
     : NodeConverter(nm)
 {
+}
+
+namespace {
+struct SubtypeElimMayChangeTag
+{
+};
+struct SubtypeElimMayChangeComputedTag
+{
+};
+/** Whether SubtypeElimNodeConverter may change a node, see mayChange */
+using SubtypeElimMayChangeAttr = expr::Attribute<SubtypeElimMayChangeTag, bool>;
+/** Whether SubtypeElimMayChangeAttr has been computed for a node */
+using SubtypeElimMayChangeComputedAttr =
+    expr::Attribute<SubtypeElimMayChangeComputedTag, bool>;
+}  // namespace
+
+bool SubtypeElimNodeConverter::mayChangeApp(TNode n)
+{
+  // the cases in which postConvert may change n if its children are unchanged
+  switch (n.getKind())
+  {
+    case Kind::ADD:
+    case Kind::MULT:
+    case Kind::NONLINEAR_MULT:
+    case Kind::SUB: return isRealTypeStrict(n.getType());
+    case Kind::TO_INTEGER:
+    case Kind::IS_INTEGER: return true;
+    case Kind::TO_REAL: return isRealTypeStrict(n[0].getType());
+    case Kind::DIVISION:
+    case Kind::DIVISION_TOTAL:
+    case Kind::GEQ:
+    case Kind::GT:
+    case Kind::LEQ:
+    case Kind::LT:
+      return isRealTypeStrict(n[0].getType())
+             || isRealTypeStrict(n[1].getType());
+    default: return false;
+  }
+}
+
+bool SubtypeElimNodeConverter::mayChange(TNode n)
+{
+  SubtypeElimMayChangeAttr mca;
+  SubtypeElimMayChangeComputedAttr mcca;
+  if (n.getAttribute(mcca))
+  {
+    return n.getAttribute(mca);
+  }
+  std::unordered_set<TNode> visited;
+  std::vector<Node> visit{n};
+  do
+  {
+    Node cur = visit.back();
+    if (cur.getAttribute(mcca))
+    {
+      visit.pop_back();
+      continue;
+    }
+    // the original form of a skolem, which is converted as well
+    Node orig;
+    SkolemId id;
+    if (cur.isVar() && !SkolemManager::isSkolemFunction(cur, id, orig))
+    {
+      orig = Node::null();
+    }
+    bool isParam = cur.getMetaKind() == metakind::PARAMETERIZED;
+    if (visited.insert(cur).second)
+    {
+      // visit the same terms as NodeConverter::convert and postConvert
+      if (isParam)
+      {
+        visit.push_back(cur.getOperator());
+      }
+      visit.insert(visit.end(), cur.begin(), cur.end());
+      if (!orig.isNull())
+      {
+        visit.push_back(orig);
+      }
+      continue;
+    }
+    visit.pop_back();
+    bool ret = mayChangeApp(cur);
+    if (!ret && isParam)
+    {
+      ret = cur.getOperator().getAttribute(mca);
+    }
+    for (size_t i = 0, nchild = cur.getNumChildren(); !ret && i < nchild; ++i)
+    {
+      ret = cur[i].getAttribute(mca);
+    }
+    if (!ret && !orig.isNull())
+    {
+      ret = orig.getAttribute(mca);
+    }
+    cur.setAttribute(mca, ret);
+    cur.setAttribute(mcca, true);
+  } while (!visit.empty());
+  return n.getAttribute(mca);
 }
 
 bool SubtypeElimNodeConverter::isRealTypeStrict(TypeNode tn)

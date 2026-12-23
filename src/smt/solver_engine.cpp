@@ -977,6 +977,13 @@ Node SolverEngine::eliminateSubtypesForProof(const Node& n) const
       && options().proof.proofElimSubtypes)
   {
     SubtypeElimNodeConverter senc(d_env->getNodeManager());
+    // Checking first avoids converting each new assertion when only few
+    // terms involve real arithmetic, since the check is cached on the nodes.
+    if (!SubtypeElimNodeConverter::mayChange(n))
+    {
+      Assert(senc.convert(n) == n);
+      return n;
+    }
     return senc.convert(n);
   }
   return n;

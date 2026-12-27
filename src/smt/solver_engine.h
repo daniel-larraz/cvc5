@@ -127,9 +127,10 @@ class CVC5_EXPORT SolverEngine
    */
   bool isFullyInited() const;
   /**
-   * @return True if a call to check-sat or check-synth has been made and
-   * completed. Other calls (e.g., get-interpolant, get-abduct, get-qe) do not
-   * impact this, since they are handled independently via subsolvers.
+   * @return True if a call to check-sat, check-synth, get-qe or
+   * get-qe-disjunct has been made and completed. Other calls (e.g.,
+   * get-interpolant, get-abduct) do not impact this, since they are handled
+   * independently via subsolvers.
    */
   bool isQueryMade() const;
   /** Return the user context level.  */
@@ -974,6 +975,19 @@ class CVC5_EXPORT SolverEngine
    */
   theory::TheoryModel* getAvailableModel(const char* c) const;
   /**
+   * Get a model, as in getModel, where the value printed for declaredFuns[i]
+   * is the value of valueTerms[i] in our model.
+   *
+   * This is used when this solver engine is responsible for the last status
+   * of another solver engine (see SolverEngineState::getStatusSolver), which
+   * gave us its assertions after applying its top-level substitutions to
+   * them. Then valueTerms[i] is the solved form of declaredFuns[i] under these
+   * substitutions. Otherwise, valueTerms is declaredFuns.
+   */
+  std::string getModelInternal(const std::vector<TypeNode>& declaredSorts,
+                               const std::vector<Node>& declaredFuns,
+                               const std::vector<Node>& valueTerms);
+  /**
    * Check that a model is available, i.e. that cvc5 is producing models and is
    * in "SAT mode", otherwise throw a (recoverable) exception. This is the
    * portion of getAvailableModel that does not require the theory model to
@@ -1044,6 +1058,9 @@ class CVC5_EXPORT SolverEngine
    * Return a reference to options like for `EnvObj`.
    */
   const Options& options() const;
+
+  /** Create the SMT driver and set up the global context. */
+  void initSmtDriver();
 
   /**
    * Return true if the given term is a valid closed term, which can be used as

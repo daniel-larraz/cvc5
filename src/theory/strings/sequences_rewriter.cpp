@@ -1590,6 +1590,22 @@ Node SequencesRewriter::rewriteViaMacroStrComponentNctn(const Node& n)
   utils::getConcat(n[1], nc2);
   if (nc2.size() <= 1)
   {
+    // A constant component may itself be the subgoal of a non-containment
+    // proof. Only recurse if stripping endpoints makes progress.
+    if (n[1].isConst() && Word::getLength(n[1]) > 1
+        && n[0].getKind() == Kind::STRING_CONCAT)
+    {
+      std::vector<Node> nb, nrem, ne;
+      Node rem = rewriteViaMacroStrStripEndpoints(n, nb, nrem, ne);
+      if (!rem.isNull() && rem != n)
+      {
+        Node res = d_stringsEntail.checkContains(rem[0], rem[1]);
+        if (!res.isNull() && !res.getConst<bool>())
+        {
+          return res;
+        }
+      }
+    }
     return Node::null();
   }
   for (const Node& c : nc2)
@@ -4231,6 +4247,16 @@ Node SequencesRewriter::rewritePrefixSuffix(Node n)
   {
     Node retNode = n[0].eqNode(n[1]);
     return returnRewrite(n, retNode, Rewrite::SUF_PREFIX_TO_EQS);
+  }
+
+  // (str.prefixof "A" (str.replace_all x "A" "c")) ---> false, and similarly
+  // for str.suffixof, if "A" has length one and "c" does not contain "A"
+  if (n[1].getKind() == Kind::STRING_REPLACE_ALL && n[1][1] == n[0]
+      && n[0].isConst() && Word::getLength(n[0]) == 1 && n[1][2].isConst()
+      && Word::find(n[1][2], n[0]) == std::string::npos)
+  {
+    Node ret = nodeManager()->mkConst(false);
+    return returnRewrite(n, ret, Rewrite::SUF_PREFIX_REPL_ALL);
   }
 
   Node val;
